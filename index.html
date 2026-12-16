@@ -229,7 +229,7 @@ function showHome(boxes) {
   $('main').append(print);
 }
 
-function plural(item) { return /s$/i.test(item) ? item : item + 's'; }
+function plural(item) { return /(s|merch)$/i.test(item) ? item : item + 's'; }
 
 function showLabels(boxes) {
   $('title').textContent = 'Box signs';
