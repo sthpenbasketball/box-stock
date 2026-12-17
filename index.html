@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex">
 <title>SPBA Box Stock</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Montserrat:wght@400;500;600;700&display=swap">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <style>
 :root { --blue:#0F4F93; --yellow:#FBD111; --navy:#04203F; --bg:#F6F4EF; --rule:#DCD7CC; --ink:#0A0A0A; --soft:#5F6670; --bad:#A3201A; }
 * { box-sizing:border-box; }
@@ -21,6 +23,7 @@ h2 { font-size:22px; color:var(--blue); margin:24px 0 8px; }
 .row { display:flex; align-items:center; gap:12px; background:#fff; border-bottom:1px solid var(--rule); padding:10px 12px; min-height:64px; }
 .what { flex:1; min-width:0; overflow-wrap:anywhere; }
 .size { font-weight:700; }
+.about { display:block; font-weight:400; }
 .left { color:var(--soft); font-size:14px; font-variant-numeric:tabular-nums; }
 .step { display:flex; }
 .step button { width:44px; height:44px; border:1px solid var(--blue); background:#fff; color:var(--blue); font:700 22px/1 Montserrat,Arial,sans-serif; }
@@ -64,6 +67,7 @@ let requestId = newId(), lastRequest = '';
 
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2); }
 function boxName(box) { return /^box\b/i.test(box) ? box : 'Box ' + box; }
+function boxKey(box) { return String(box).trim().toLowerCase().replace(/^box\s+/, ''); }
 function boxUrl(box) { return PAGE + '?box=' + encodeURIComponent(box); }
 function make(tag, cls, text) {
   const el = document.createElement(tag);
@@ -79,26 +83,78 @@ function ask(url, options) {
       return body.result;
     });
 }
-function load(path, show) {
-  ask(API + path).catch(function () {
+// The last stock seen is kept on the device, so a page shows at once while the latest count is checked.
+const STORE = 'spba-boxes-1', KEEP = 12 * 60 * 60 * 1000;
+let view = 0, shown = '';
+function remembered() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    return saved && Date.now() - saved.at < KEEP ? saved : null;
+  } catch (e) { return null; }
+}
+function remember(boxes, at) { try { localStorage.setItem(STORE, JSON.stringify({ at: at || Date.now(), boxes: boxes })); } catch (e) {} }
+function rememberBox(data) {
+  const saved = remembered();
+  const box = saved && saved.boxes.find(function (b) { return boxKey(b.box) === boxKey(data.box); });
+  if (!box) return;
+  box.contents = data.items;
+  box.total = total(data.items);
+  remember(saved.boxes, saved.at);
+}
+// pick: finds what this page needs in the list of boxes, or null. draw: shows it.
+function open(pick, draw, lead) {
+  const mine = ++view, saved = remembered(), old = saved && pick(saved.boxes);
+  function show(data) {
+    const text = JSON.stringify(data);
+    if (text !== shown) { shown = text; draw(data); }
+  }
+  if (old) { show(old); $('lead').textContent = 'Checking the latest count\u2026'; }
+  ask(API).then(function (boxes) {
+    if (mine !== view) return; // stock was taken since, so this answer is out of date
+    remember(boxes);
+    show(pick(boxes));
+    if (pick(boxes)) $('lead').textContent = lead;
+  }, function () {
+    if (mine !== view) return;
+    if (old) { $('lead').textContent = 'The latest count could not be checked, so these numbers may be out of date.'; return; }
     $('lead').textContent = 'The stock could not be loaded. Check your connection and try again.';
     const again = make('button', 'main', 'Try again');
     again.onclick = function () { location.reload(); };
     $('main').append(again);
-    return null;
-  }).then(function (data) { if (data) show(data); });
+  });
 }
 function sizeRank(s) { const i = SIZES.indexOf(s.toUpperCase()); return i < 0 ? -1 : i; }
 
 // ---------- Box page ----------
+const BOX_LEAD = 'Here is what is inside. Choose how many you are taking.';
+function findBox(boxes) {
+  const b = boxes.find(function (b) { return boxKey(b.box) === boxKey(query.get('box')); });
+  return b ? { box: b.box, found: true, items: b.contents } : null;
+}
+// Shows a newer count without losing what the person has already entered.
+function updateBox(data) {
+  const picked = chosen(), typing = $('name') && document.activeElement === $('name');
+  showBox(data || { found: false });
+  if (!data) return;
+  let kept = 0;
+  document.querySelectorAll('.qty').forEach(function (input) {
+    const p = picked.find(function (p) { return lineKey(p) === lineKey(input.item); });
+    if (p) { input.put(p.qty); kept += parseInt(input.value, 10); }
+  });
+  if (kept < total(picked)) showError('The count in this box has just changed, so there are fewer than you chose. Check your numbers.');
+  if (typing) $('name').focus();
+}
+function lineKey(i) { return JSON.stringify([i.item, i.colour, i.size, i.pack]); }
+
 function showBox(data, message) {
   if (!data.found) {
+    $('main').textContent = '';
     $('title').textContent = 'Box not found';
     $('lead').textContent = 'There is no stock listed for this box. Ask the SPBA office to check it.';
     return;
   }
   $('title').textContent = boxName(data.box);
-  $('lead').textContent = 'Here is what is inside. Choose how many you are taking.';
+  $('lead').textContent = BOX_LEAD;
   const main = $('main');
   const oldName = $('name') ? $('name').value : savedName();
   main.textContent = '';
@@ -155,6 +211,7 @@ function itemRow(it, heading) {
   }
   less.onclick = function () { set(parseInt(input.value, 10) - 1); };
   more.onclick = function () { set((parseInt(input.value, 10) || 0) + 1); };
+  input.put = set;
   input.onfocus = function () { input.select(); };
   input.onchange = function () { set(parseInt(input.value, 10)); };
   input.disabled = !it.qty;
@@ -187,6 +244,8 @@ function submit(box) {
   const signature = JSON.stringify(items);
   if (signature !== lastRequest) { requestId = newId(); lastRequest = signature; }
   const n = total(items);
+  view++; // ignore a count that was asked for before this
+  $('lead').textContent = BOX_LEAD;
   $('go').disabled = true;
   $('go').textContent = 'Saving\u2026';
   // Sent as plain text so the browser does not need a separate permission check first.
@@ -194,6 +253,7 @@ function submit(box) {
     method: 'POST',
     body: JSON.stringify({ id: requestId, box: box, name: name, items: items })
   }).then(function (res) {
+    if (res.contents) { shown = JSON.stringify(res.contents); rememberBox(res.contents); }
     if (res.ok) {
       lastRequest = '';
       saveName(name);
@@ -215,12 +275,29 @@ function savedName() { try { return localStorage.getItem('spba-name') || ''; } c
 function saveName(n) { try { localStorage.setItem('spba-name', n); } catch (e) {} }
 
 // ---------- Box list and labels ----------
+// Short description of a box, such as "Shirts - small and medium" or "Hoodies - mixed".
+function summary(contents) {
+  if (contents.some(function (c) { return /^old\b/i.test(c.item); })) return 'Old apparel';
+  const left = contents.filter(function (c) { return c.qty > 0; });
+  function unique(list) { return list.filter(function (v, i) { return v && list.indexOf(v) === i; }); }
+  const names = unique((left.length ? left : contents).map(function (c) {
+    return plural(/^t-?\s?shirts?$/i.test(c.item) ? 'shirt' : c.item.toLowerCase());
+  })).join(' and ');
+  const sizes = unique(left.map(function (c) { return c.size; }))
+    .sort(function (a, b) { return sizeRank(a) - sizeRank(b) || a.localeCompare(b, 'en', { numeric: true }); })
+    .map(function (s) { return /^(small|medium|large)$/i.test(s) ? s.toLowerCase() : s; });
+  const detail = !left.length ? 'none left' : sizes.length > 2 ? 'mixed' : sizes.join(' and ');
+  return names.charAt(0).toUpperCase() + names.slice(1) + (detail ? ' - ' + detail : '');
+}
 function showHome(boxes) {
-  $('lead').textContent = boxes.length ? 'Choose a box, or scan the code on it.' : 'No boxes yet. Add them in the Box Stock tab.';
+  $('main').textContent = '';
+  if (!boxes.length) $('main').append(make('p', '', 'No boxes yet. Add them in the Box Stock tab.'));
   boxes.forEach(function (b) {
     const a = make('a', 'row');
     a.href = boxUrl(b.box);
-    a.append(make('span', '', boxName(b.box)), make('span', 'left', b.total + (b.total === 1 ? ' item' : ' items')));
+    const what = make('span', 'what', boxName(b.box));
+    what.append(make('span', 'left about', summary(b.contents)));
+    a.append(what, make('span', 'left', b.total + (b.total === 1 ? ' item' : ' items')));
     $('main').append(a);
   });
   if (!boxes.length) return;
@@ -258,9 +335,18 @@ function showLabels(boxes) {
   document.head.append(script);
 }
 
-if (query.get('page') === 'labels') load('', showLabels);
-else if (query.get('box')) load('?box=' + encodeURIComponent(query.get('box')), function (d) { showBox(d); });
-else load('', showHome);
+function start() {
+  if (query.get('box')) open(findBox, updateBox, BOX_LEAD);
+  else open(function (boxes) { return boxes; }, showHome, 'Choose a box, or scan the code on it.');
+}
+if (query.get('page') === 'labels') ask(API).then(showLabels, function () {
+  $('lead').textContent = 'The signs could not be loaded. Check your connection and refresh.';
+});
+else {
+  start();
+  // Going back can bring up the page as it was left, so check the count again.
+  addEventListener('pageshow', function (e) { if (e.persisted) start(); });
+}
 </script>
 </body>
 </html>
