@@ -16,6 +16,8 @@ body { margin:0; background:var(--bg); color:var(--ink); font:400 16px/1.45 Mont
 h1,h2 { font-family:Anton,Impact,sans-serif; font-weight:400; text-transform:uppercase; margin:0; line-height:1.1; }
 header { background:var(--blue); color:#fff; padding:20px 16px; }
 header h1 { font-size:40px; }
+#home { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 16px; margin-bottom:14px; border:2px solid #fff; border-radius:6px; color:#fff; font-weight:700; text-decoration:none; }
+#home:focus-visible { outline:3px solid var(--yellow); outline-offset:2px; }
 header p { margin:6px 0 0; font-weight:500; }
 main { max-width:560px; margin:0 auto; padding:16px 16px 40px; }
 header > div { max-width:528px; margin:0 auto; }
@@ -50,7 +52,7 @@ a.row { color:var(--blue); text-decoration:none; font-weight:700; justify-conten
 </style>
 </head>
 <body>
-<header id="top"><div><h1 id="title">Box stock</h1><p id="lead">Loading&hellip;</p></div></header>
+<header id="top"><div><a id="home" href="./" hidden><span aria-hidden="true">&larr;</span> All boxes</a><h1 id="title">Box stock</h1><p id="lead">Loading&hellip;</p></div></header>
 <main id="main"></main>
 <div id="labels" hidden></div>
 
@@ -335,6 +337,8 @@ function showLabels(boxes) {
   document.head.append(script);
 }
 
+$('home').href = PAGE;
+$('home').hidden = !query.get('box');
 function start() {
   if (query.get('box')) open(findBox, updateBox, BOX_LEAD);
   else open(function (boxes) { return boxes; }, showHome, 'Choose a box, or scan the code on it.');
